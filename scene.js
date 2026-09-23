@@ -40,7 +40,7 @@ module.exports = {
             const assetUuid = prefabAssetUuid(prefabRoot);
             const names = assetUuid ? collectNodeNames(prefabRoot, node) : null;
             if (names) {
-                return { assetUuid, names, sceneNames };
+                return { assetUuid, names: [prefabRoot.name, ...names], sceneNames };
             }
             return { assetUuid: scene.uuid || '', names: sceneNames, sceneNames };
         },

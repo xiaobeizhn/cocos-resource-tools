@@ -325,7 +325,7 @@ async function copyNodePath(nodeUuid) {
         // 拿不到资源时至少复制节点路径，去掉预制体编辑模式的包装层
         const names = location.sceneNames.slice();
         if (names[0] === PREFAB_EDIT_WRAPPER) { names.shift(); }
-        text = names.join('/');
+        text = `节点: ${names.join('/')}`;
         console.warn('[resource-tools] 未能确定节点所在资源，仅复制节点路径');
     }
 
