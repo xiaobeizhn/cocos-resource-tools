@@ -292,12 +292,12 @@ async function findUsages(assetUuid) {
 const PREFAB_EDIT_WRAPPER = 'should_hide_in_hierarchy';
 
 /**
- * 层级管理器右键「复制节点路径」：资源相对路径 + 节点在资源内的路径写入系统剪贴板。
+ * 查出单个节点的「资源相对路径 节点: 节点路径」文本。
  *
  * @param {string} nodeUuid
- * @returns {Promise<string>} 复制的文本，失败返回空串
+ * @returns {Promise<string>} 找不到节点时返回空串
  */
-async function copyNodePath(nodeUuid) {
+async function queryNodePathText(nodeUuid) {
     let location = null;
     try {
         location = await Editor.Message.request('scene', 'execute-scene-script', {
@@ -318,19 +318,35 @@ async function copyNodePath(nodeUuid) {
         assetInfo = await Editor.Message.request('asset-db', 'query-asset-info', location.assetUuid).catch(() => null);
     }
 
-    let text;
     if (assetInfo && assetInfo.url) {
-        text = formatNodePath(assetInfo.url, location.names);
-    } else {
-        // 拿不到资源时至少复制节点路径，去掉预制体编辑模式的包装层
-        const names = location.sceneNames.slice();
-        if (names[0] === PREFAB_EDIT_WRAPPER) { names.shift(); }
-        text = `节点: ${names.join('/')}`;
-        console.warn('[resource-tools] 未能确定节点所在资源，仅复制节点路径');
+        return formatNodePath(assetInfo.url, location.names);
     }
+    // 拿不到资源时至少复制节点路径，去掉预制体编辑模式的包装层
+    const names = location.sceneNames.slice();
+    if (names[0] === PREFAB_EDIT_WRAPPER) { names.shift(); }
+    console.warn('[resource-tools] 未能确定节点所在资源，仅复制节点路径');
+    return `节点: ${names.join('/')}`;
+}
 
+/**
+ * 层级管理器右键「复制节点路径」：资源相对路径 + 节点在资源内的路径写入系统剪贴板，
+ * 多个节点时每个一行。
+ *
+ * @param {string | string[]} nodeUuids
+ * @returns {Promise<string>} 复制的文本，失败返回空串
+ */
+async function copyNodePath(nodeUuids) {
+    const uuids = (Array.isArray(nodeUuids) ? nodeUuids : [nodeUuids]).filter(Boolean);
+    const lines = [];
+    for (const uuid of uuids) {
+        const line = await queryNodePathText(uuid);
+        if (line) { lines.push(line); }
+    }
+    if (!lines.length) { return ''; }
+
+    const text = lines.join('\n');
     require('electron').clipboard.writeText(text);
-    console.log(`[resource-tools] 已复制节点路径: ${text}`);
+    console.log(`[resource-tools] 已复制 ${lines.length} 个节点路径:\n${text}`);
     return text;
 }
 

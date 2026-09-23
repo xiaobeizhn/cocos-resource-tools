@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { collectNodeNames, formatNodePath } = require('../lib/node-path');
+const { collectNodeNames, formatNodePath, pickCopyTargets } = require('../lib/node-path');
 
 function chain(...names) {
     let parent = null;
@@ -37,4 +37,17 @@ test('formatNodePath keeps root node name', () => {
 
 test('formatNodePath returns only asset path without names', () => {
     assert.equal(formatNodePath('db://assets/a/Main.scene', []), 'assets/a/Main.scene');
+});
+
+test('pickCopyTargets copies whole selection when clicked node is selected', () => {
+    assert.deepEqual(pickCopyTargets('b', ['a', 'b', 'c']), ['a', 'b', 'c']);
+});
+
+test('pickCopyTargets copies only clicked node when it is outside the selection', () => {
+    assert.deepEqual(pickCopyTargets('x', ['a', 'b']), ['x']);
+});
+
+test('pickCopyTargets falls back to selection without a clicked node', () => {
+    assert.deepEqual(pickCopyTargets('', ['a', 'b']), ['a', 'b']);
+    assert.deepEqual(pickCopyTargets(undefined, undefined), []);
 });
