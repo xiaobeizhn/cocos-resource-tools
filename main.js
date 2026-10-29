@@ -204,9 +204,8 @@ const NODE_QUERY_RETRIES = 10;
 const NODE_QUERY_INTERVAL = 200;
 
 async function queryPrefabs() {
-    const assets = await Editor.Message.request('asset-db', 'query-assets', {
-        pattern: 'db://assets/**/*.prefab',
-    });
+    // 与清理扫描共用就绪重试：编辑器刚启动时 asset-db 未就绪会返回 null，不能当成「没有 Prefab」
+    const assets = await queryAssetsWhenReady('db://assets/**/*.prefab');
     return Array.isArray(assets) ? assets.filter((asset) => asset && !asset.isDirectory) : [];
 }
 
