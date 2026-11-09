@@ -1,7 +1,7 @@
 {
     "package_version": 2,
     "name": "resource-tools",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "description": "Prefab 资源工具集：未使用资源清理 + 资源 Prefab/Scene 引用查询",
     "editor": ">=3.8.7",
     "main": "main.js",
