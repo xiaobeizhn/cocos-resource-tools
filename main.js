@@ -200,42 +200,80 @@ async function deleteSelected(selectedUuids) {
 
 let lastUsageResult = null;
 
-const NODE_QUERY_RETRIES = 10;
 const NODE_QUERY_INTERVAL = 200;
+// 预制体编辑模式加载很快；切场景要等整个场景加载完，中间还可能先弹「是否保存当前场景」，所以多等一会。
+const NODE_QUERY_RETRIES = { prefab: 10, scene: 50 };
 
-async function queryPrefabs() {
-    // 与清理扫描共用就绪重试：编辑器刚启动时 asset-db 未就绪会返回 null，不能当成「没有 Prefab」
-    const assets = await queryAssetsWhenReady('db://assets/**/*.prefab');
-    return Array.isArray(assets) ? assets.filter((asset) => asset && !asset.isDirectory) : [];
+// 引用查询扫描的资源类型。两者序列化格式相同（扁平的 __id__ 数组），共用一套解析。
+const USAGE_SOURCES = [
+    { type: 'prefab', pattern: 'db://assets/**/*.prefab' },
+    { type: 'scene', pattern: 'db://assets/**/*.scene' },
+];
+
+/**
+ * @returns {Promise<{type: 'prefab' | 'scene', asset: object}[]>}
+ */
+async function queryUsageSources() {
+    const sources = [];
+    for (const { type, pattern } of USAGE_SOURCES) {
+        // 与清理扫描共用就绪重试：编辑器刚启动时 asset-db 未就绪会返回 null，不能当成「没有资源」
+        const assets = await queryAssetsWhenReady(pattern);
+        (Array.isArray(assets) ? assets : [])
+            .filter((asset) => asset && !asset.isDirectory)
+            .forEach((asset) => sources.push({ type, asset }));
+    }
+    return sources;
 }
 
-function scanPrefab(prefabAsset, assetUuid) {
+function scanSource({ type, asset }, assetUuid) {
     try {
-        const content = fs.readFileSync(prefabAsset.file, 'utf8');
+        const content = fs.readFileSync(asset.file, 'utf8');
         const usages = findAssetUsagesInPrefab(JSON.parse(content), assetUuid);
-        return usages.length ? { prefabUuid: prefabAsset.uuid, prefabUrl: prefabAsset.url, usages } : null;
+        return usages.length
+            ? { sourceType: type, sourceUuid: asset.uuid, sourceUrl: asset.url, usages }
+            : null;
     } catch (error) {
-        return { error: prefabAsset.url + ': ' + (error.message || String(error)) };
+        return { error: asset.url + ': ' + (error.message || String(error)) };
     }
 }
 
-async function queryNodeUuid(nodePath) {
+function sceneNameFromUrl(url) {
+    return String(url || '').split('/').pop().replace(/\.scene$/i, '');
+}
+
+// 场景模式下节点树的根就是场景本身：uuid 为场景资源 uuid，名字为场景名（名字只作兜底）。
+// 预制体编辑模式的根是「<预制体名>-scene」，不会被误认。
+function isTreeOfScene(tree, scene) {
+    return Boolean(tree && scene) && (tree.uuid === scene.uuid || (Boolean(scene.name) && tree.name === scene.name));
+}
+
+async function queryNodeTree() {
     try {
-        const tree = await Editor.Message.request('scene', 'query-node-tree');
-        return findNodeUuidByPath(tree, nodePath);
+        return await Editor.Message.request('scene', 'query-node-tree');
     } catch (error) {
         return null;
     }
 }
 
-// open-asset resolve 之后预制体编辑模式的场景不一定已经加载完，短暂重试几次再判定为找不到。
-async function waitForNodeUuid(nodePath) {
-    for (let attempt = 0; attempt < NODE_QUERY_RETRIES; attempt += 1) {
-        const nodeUuid = await queryNodeUuid(nodePath);
+// 切场景时 open-asset 返回后的一段时间里查到的仍是旧场景，而旧场景里往往也有 Canvas/... 这类同名路径，
+// 所以目标是场景时先认根，不是目标场景的树一律当作「还没加载好」。
+async function queryNodeUuid(nodePath, scene) {
+    const tree = await queryNodeTree();
+    if (scene && !isTreeOfScene(tree, scene)) {
+        return null;
+    }
+    return findNodeUuidByPath(tree, nodePath);
+}
+
+// open-asset resolve 之后预制体 / 场景不一定已经加载完，短暂重试几次再判定为找不到。
+async function waitForNodeUuid(nodePath, scene) {
+    const retries = scene ? NODE_QUERY_RETRIES.scene : NODE_QUERY_RETRIES.prefab;
+    for (let attempt = 0; attempt < retries; attempt += 1) {
+        const nodeUuid = await queryNodeUuid(nodePath, scene);
         if (nodeUuid) {
             return nodeUuid;
         }
-        if (attempt < NODE_QUERY_RETRIES - 1) {
+        if (attempt < retries - 1) {
             await delay(NODE_QUERY_INTERVAL);
         }
     }
@@ -243,7 +281,7 @@ async function waitForNodeUuid(nodePath) {
 }
 
 /**
- * 查找某个资源被哪些 Prefab 的哪些节点属性引用。
+ * 查找某个资源被哪些 Prefab / 场景的哪些节点属性引用。
  * 资源右键菜单与清理面板的「🔍 引用」按钮共用此入口。
  *
  * @param {string} assetUuid
@@ -254,12 +292,12 @@ async function findUsages(assetUuid) {
     if (!assetInfo || assetInfo.isDirectory) {
         lastUsageResult = { error: '请选择一个有效的资源文件。', matches: [] };
     } else {
-        const prefabs = await queryPrefabs();
+        const sources = await queryUsageSources();
         const matches = [];
         const errors = [];
 
-        for (const prefabAsset of prefabs) {
-            const result = scanPrefab(prefabAsset, assetInfo.uuid);
+        for (const source of sources) {
+            const result = scanSource(source, assetInfo.uuid);
             if (result && result.usages) {
                 matches.push(result);
             } else if (result && result.error) {
@@ -270,7 +308,8 @@ async function findUsages(assetUuid) {
         lastUsageResult = {
             assetName: assetInfo.displayName || assetInfo.name,
             assetUrl: assetInfo.url,
-            prefabCount: prefabs.length,
+            prefabCount: sources.filter((source) => source.type === 'prefab').length,
+            sceneCount: sources.filter((source) => source.type === 'scene').length,
             errors,
             matches,
         };
@@ -376,20 +415,36 @@ exports.methods = {
         return lastUsageResult;
     },
 
-    async openPrefab(prefabUuid) {
-        const prefabInfo = await Editor.Message.request('asset-db', 'query-asset-info', prefabUuid);
-        if (prefabInfo) {
-            await Editor.Message.request('asset-db', 'open-asset', prefabInfo.uuid);
+    /**
+     * 打开引用所在的 Prefab（进入预制体编辑模式）或场景。
+     * @param {string} sourceUuid
+     */
+    async openUsageSource(sourceUuid) {
+        const sourceInfo = await Editor.Message.request('asset-db', 'query-asset-info', sourceUuid);
+        if (sourceInfo) {
+            await Editor.Message.request('asset-db', 'open-asset', sourceInfo.uuid);
         }
     },
 
-    async selectNode({ prefabUuid, nodePath } = {}) {
+    /**
+     * 打开引用所在的 Prefab / 场景，并在层级管理器里选中对应节点。
+     *
+     * @param {{sourceUuid?: string, sourceType?: 'prefab' | 'scene', sourceUrl?: string, nodePath?: string}} params
+     * @returns {Promise<boolean>} 是否选中
+     */
+    async selectNode({ sourceUuid, sourceType, sourceUrl, nodePath } = {}) {
         let selected = false;
 
-        if (prefabUuid && nodePath) {
+        if (sourceUuid && nodePath) {
             try {
-                await Editor.Message.request('asset-db', 'open-asset', prefabUuid);
-                const nodeUuid = await waitForNodeUuid(nodePath);
+                const scene = sourceType === 'scene'
+                    ? { uuid: sourceUuid, name: sceneNameFromUrl(sourceUrl) }
+                    : null;
+                // 已经在目标场景里就不再 open-asset：重新打开同一个场景会重载它，有未保存修改时还会弹窗
+                if (!scene || !isTreeOfScene(await queryNodeTree(), scene)) {
+                    await Editor.Message.request('asset-db', 'open-asset', sourceUuid);
+                }
+                const nodeUuid = await waitForNodeUuid(nodePath, scene);
                 if (nodeUuid) {
                     Editor.Selection.select('node', nodeUuid);
                     selected = true;
@@ -400,7 +455,7 @@ exports.methods = {
         }
 
         if (!selected) {
-            Editor.Message.send(PACKAGE, 'select-node-failed', { prefabUuid, nodePath });
+            Editor.Message.send(PACKAGE, 'select-node-failed', { sourceUuid, nodePath });
         }
 
         Editor.Panel.open(USAGE_PANEL);

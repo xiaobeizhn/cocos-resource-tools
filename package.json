@@ -2,7 +2,7 @@
     "package_version": 2,
     "name": "resource-tools",
     "version": "2.0.0",
-    "description": "Prefab 资源工具集：未使用资源清理 + 资源 Prefab 引用查询",
+    "description": "Prefab 资源工具集：未使用资源清理 + 资源 Prefab/Scene 引用查询",
     "editor": ">=3.8.7",
     "main": "main.js",
     "scripts": {
@@ -21,7 +21,7 @@
             }
         },
         "usage": {
-            "title": "资源 Prefab 引用",
+            "title": "资源 Prefab/Scene 引用",
             "type": "dockable",
             "main": "panels/usage.js",
             "size": {
@@ -57,7 +57,7 @@
             "delete-selected": { "methods": ["deleteSelected"] },
             "find-usages": { "methods": ["findUsages"] },
             "get-last-result": { "methods": ["getLastResult"] },
-            "open-prefab": { "methods": ["openPrefab"] },
+            "open-usage-source": { "methods": ["openUsageSource"] },
             "select-node": { "methods": ["selectNode"] },
             "render-result": { "methods": ["usage.renderResult"] },
             "select-node-failed": { "methods": ["usage.selectNodeFailed"] }

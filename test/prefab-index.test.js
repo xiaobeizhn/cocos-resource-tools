@@ -107,3 +107,46 @@ test('matches a selected file UUID against a referenced sub-asset UUID', () => {
     },
   ]);
 });
+
+test('reconstructs node paths in a scene file, starting below the cc.Scene root', () => {
+  const scene = [
+    { __type__: 'cc.SceneAsset', _name: 'Loading', scene: { __id__: 1 } },
+    {
+      __type__: 'cc.Scene',
+      _name: 'Loading',
+      _parent: null,
+      _children: [{ __id__: 2 }],
+      _components: [],
+      _globals: { __id__: 5 },
+    },
+    {
+      __type__: 'cc.Node',
+      _name: 'Canvas',
+      _parent: { __id__: 1 },
+      _children: [{ __id__: 3 }],
+      _components: [],
+    },
+    {
+      __type__: 'cc.Node',
+      _name: 'Bg',
+      _parent: { __id__: 2 },
+      _children: [],
+      _components: [{ __id__: 4 }],
+    },
+    {
+      __type__: 'cc.Sprite',
+      node: { __id__: 3 },
+      _spriteFrame: { __uuid__: 'texture-uuid@f9941' },
+    },
+    { __type__: 'cc.SceneGlobals', skybox: { __id__: 6 } },
+    { __type__: 'cc.SkyboxInfo', _envmapHDR: { __uuid__: 'another-uuid' } },
+  ];
+
+  assert.deepEqual(findAssetUsagesInPrefab(scene, 'texture-uuid'), [
+    {
+      nodePath: 'Canvas/Bg',
+      componentType: 'cc.Sprite',
+      propertyPath: '_spriteFrame',
+    },
+  ]);
+});
