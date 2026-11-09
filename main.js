@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const path = require('path');
 const { collectReferencedUuids } = require('./lib/dependency-graph');
 const { partitionDepAssets, selectUnused, toBaseUuidSet } = require('./lib/asset-filter');
 const { findAssetUsagesInPrefab } = require('./lib/prefab-index');
@@ -471,8 +472,21 @@ exports.load = function () {
 };
 
 /**
+ * 扩展以软链接装进各工程的 extensions/，Node 按真实路径缓存模块，编辑器重载扩展时按软链接路径清缓存清不掉：
+ * 重载后 package.json 是新的、main.js 和 lib 却还是旧的，新消息会报 Method does not exist。
+ * 这里按真实路径（__dirname 已是真实路径）清掉本扩展加载过的所有模块。
+ */
+function clearOwnRequireCache() {
+    const root = __dirname + path.sep;
+    Object.keys(require.cache)
+        .filter((file) => file.startsWith(root))
+        .forEach((file) => { delete require.cache[file]; });
+}
+
+/**
  * 扩展卸载时触发。
  */
 exports.unload = function () {
+    clearOwnRequireCache();
     console.log('[resource-tools] unloaded');
 };
