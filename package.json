@@ -1,8 +1,8 @@
 {
     "package_version": 2,
     "name": "resource-tools",
-    "version": "2.1.0",
-    "description": "Prefab 资源工具集：未使用资源清理 + 资源 Prefab/Scene 引用查询",
+    "version": "2.2.0",
+    "description": "Prefab 依赖清理、资源引用查询和编辑器工作树状态栏",
     "editor": ">=3.8.7",
     "main": "main.js",
     "scripts": {
@@ -33,6 +33,9 @@
         }
     },
     "contributions": {
+        "footer": {
+            "right": "./panels/worktree-status.js"
+        },
         "assets": {
             "menu": {
                 "methods": "./assets-menu.js",
